@@ -1,10 +1,8 @@
-use aws_config::{
-    BehaviorVersion, Region,
-    profile::{ProfileFileCredentialsProvider, profile_file::ProfileFileKind},
-};
+use aws_config::{BehaviorVersion, Region, profile::ProfileFileCredentialsProvider};
 use aws_runtime::env_config::file::EnvConfigFileKind;
 use aws_sdk_cloudwatch::Client;
 use clap::Parser;
+use dashboard::get_dashboard_images;
 
 mod dashboard;
 
@@ -28,13 +26,12 @@ async fn main() {
             .with_file(EnvConfigFileKind::Credentials, creds_path)
             .build();
 
-        let mut credentials_provider = ProfileFileCredentialsProvider::builder()
-            .profile_files(profile_files);
+        let mut credentials_provider =
+            ProfileFileCredentialsProvider::builder().profile_files(profile_files);
 
         if let Some(profile_name) = args.profile_name {
             credentials_provider = credentials_provider.profile_name(profile_name);
         }
-        
 
         let credentials_provider = credentials_provider.build();
 
@@ -49,5 +46,7 @@ async fn main() {
         .await
         .unwrap();
 
-    println!("{:?}", dashboard_layout);
+    get_dashboard_images(&client, dashboard_layout)
+        .await
+        .unwrap();
 }
