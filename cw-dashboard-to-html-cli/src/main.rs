@@ -2,7 +2,7 @@ use aws_config::{BehaviorVersion, Region, profile::ProfileFileCredentialsProvide
 use aws_runtime::env_config::file::EnvConfigFileKind;
 use aws_sdk_cloudwatch::Client;
 use clap::Parser;
-use dashboard::get_dashboard_images;
+use dashboard::{get_dashboard_images, get_html};
 
 mod dashboard;
 
@@ -46,7 +46,11 @@ async fn main() {
         .await
         .unwrap();
 
-    get_dashboard_images(&client, dashboard_layout)
+    let images = get_dashboard_images(&client, dashboard_layout)
         .await
         .unwrap();
+
+    let html = get_html(images).unwrap();
+
+    println!("{html}");
 }

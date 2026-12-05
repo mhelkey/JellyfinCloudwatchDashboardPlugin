@@ -1,10 +1,11 @@
 use anyhow::Context;
-use std::{path::PathBuf, sync::Arc};
-use tokio::task::JoinSet;
-
 use aws_sdk_cloudwatch::error::DisplayErrorContext;
 use aws_sdk_cloudwatch::{operation::get_dashboard::GetDashboardOutput, primitives::Blob};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clap::Parser;
+use std::fmt::Write;
+use std::{path::PathBuf, sync::Arc};
+use tokio::task::JoinSet;
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -100,4 +101,33 @@ pub(crate) async fn get_dashboard_images(
         .collect::<Result<Vec<Blob>, _>>()?;
 
     Ok(images)
+}
+
+pub(crate) fn get_html(images: Vec<Blob>) -> anyhow::Result<String> {
+    let mut img_tags = String::new();
+
+    for (idx, blob) in images.iter().enumerate() {
+        let encoded = STANDARD.encode(&blob);
+        writeln!(
+            &mut img_tags,
+            r#"    <img src="data:image/png;base64,{}" alt="Image {}" />"#,
+            encoded,
+            idx + 1
+        )?;
+    }
+
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Embedded Images</title>
+</head>
+<body>
+{}</body>
+</html>"#,
+        img_tags
+    );
+
+    Ok(html)
 }
