@@ -1,3 +1,6 @@
 cw-dashboard-to-html-cli/target
 cw-dashboard-to-html-cli/Cargo.lock
 
+Jellyfin.Plugin.CloudWatchDashboard/bin
+Jellyfin.Plugin.CloudWatchDashboard/obj
+out/

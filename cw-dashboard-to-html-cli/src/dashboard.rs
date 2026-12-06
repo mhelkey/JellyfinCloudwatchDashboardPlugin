@@ -7,7 +7,6 @@ use std::fmt::Write;
 use std::{path::PathBuf, sync::Arc};
 use tokio::task::JoinSet;
 
-/// Simple program to greet a person
 #[derive(Parser, Debug)]
 #[command(long_about = None)]
 pub(crate) struct DashboardArgs {
@@ -15,6 +14,7 @@ pub(crate) struct DashboardArgs {
     #[arg(long)]
     pub(crate) name: String,
 
+	/// AWS region
     #[arg(long)]
     pub(crate) region: String,
 
@@ -23,6 +23,10 @@ pub(crate) struct DashboardArgs {
 
     #[arg(long)]
     pub(crate) creds_path: Option<PathBuf>,
+
+    /// Show the last N hours in every graph (overrides the dashboard's time range)
+    #[arg(long)]
+    pub(crate) hours: Option<u32>,
 }
 
 use serde::{Deserialize, Serialize};
@@ -63,6 +67,7 @@ pub(crate) async fn get_dashboard_layout(
 pub(crate) async fn get_dashboard_images(
     cloudwatch_client: &aws_sdk_cloudwatch::Client,
     dashboard_output: GetDashboardOutput,
+    hours: Option<u32>,
 ) -> anyhow::Result<Vec<Blob>> {
     if dashboard_output.dashboard_body.is_none() {
         anyhow::bail!("Dashboard is empty");
@@ -73,7 +78,12 @@ pub(crate) async fn get_dashboard_images(
     let semaphore = Arc::new(Semaphore::new(10));
     let mut join_set: JoinSet<anyhow::Result<Option<Blob>>> = JoinSet::new();
 
-    for widget in dashboard.widgets {
+    for mut widget in dashboard.widgets {
+        if let (Some(hours), Some(properties)) = (hours, widget.properties.as_object_mut()) {
+            properties.insert("start".to_string(), Value::String(format!("-PT{hours}H")));
+            properties.insert("end".to_string(), Value::String("P0D".to_string()));
+        }
+
         let cloudwatch_client = cloudwatch_client.clone();
         let permit = semaphore.clone().acquire_owned().await?;
         let widget_json =

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Must match your Jellyfin server: 12.x => net10.0, 10.11.x => net9.0 -->
+    <TargetFramework>net10.0</TargetFramework>
+    <JellyfinVersion>12.4.0</JellyfinVersion>
+    <RootNamespace>Jellyfin.Plugin.CloudWatchDashboard</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Provided by the Jellyfin server at runtime; don't copy into the plugin folder. -->
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="Web\*.html" />
+    <EmbeddedResource Include="Web\*.html" />
+  </ItemGroup>
+
+</Project>

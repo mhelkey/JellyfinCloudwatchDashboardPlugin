@@ -46,7 +46,7 @@ async fn main() {
         .await
         .unwrap();
 
-    let images = get_dashboard_images(&client, dashboard_layout)
+    let images = get_dashboard_images(&client, dashboard_layout, args.hours)
         .await
         .unwrap();
 

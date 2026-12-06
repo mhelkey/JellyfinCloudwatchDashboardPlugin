@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>CloudWatch</title>
+</head>
+<body>
+    <div id="CwViewPage" data-role="page" class="page type-interior" data-require="emby-input,emby-button">
+        <style>
+            #CwViewPage .cw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 1em; }
+            #CwViewPage .cw-range { display: inline-flex; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; overflow: hidden; }
+            #CwViewPage .cw-range button { background: transparent; color: inherit; border: 0; border-right: 1px solid rgba(255,255,255,.3); padding: .45em .8em; cursor: pointer; font: inherit; }
+            #CwViewPage .cw-range button:last-child { border-right: 0; }
+            #CwViewPage .cw-range button:hover { background: rgba(255,255,255,.1); }
+            #CwViewPage .cw-range button.cw-active { background: #00a4dc; color: #fff; }
+            #CwViewPage .cw-custom { display: inline-flex; align-items: center; gap: .3em; }
+            #CwViewPage details.cw-settings { margin: 1em 0; }
+            #CwViewPage details.cw-settings summary { cursor: pointer; font-weight: 500; margin-bottom: 1em; }
+            #CwViewPage .cw-custom input { width: 4.5em; padding: .35em; background: transparent; color: inherit; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; }
+        </style>
+        <div data-role="content">
+            <div class="content-primary">
+                <div class="cw-bar">
+                    <h2 style="margin:0;">CloudWatch Dashboard</h2>
+                    <div class="cw-range" id="CwRange" role="group" aria-label="Time range">
+                        <button type="button" data-hours="1">1h</button>
+                        <button type="button" data-hours="3">3h</button>
+                        <button type="button" data-hours="12">12h</button>
+                        <button type="button" data-hours="24">1d</button>
+                        <button type="button" data-hours="72">3d</button>
+                        <button type="button" data-hours="168">1w</button>
+                    </div>
+                    <label class="cw-custom">Custom
+                        <input id="CwCustomHours" type="number" min="1" step="1" aria-label="Custom hours" /> h
+                    </label>
+                    <button id="CwRefresh" is="emby-button" type="button" class="raised emby-button">
+                        <span>Refresh</span>
+                    </button>
+                </div>
+                <details class="cw-settings" id="CwSettings">
+                    <summary>Settings</summary>
+                        <form id="CwConfigForm">
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="CliPath">CLI path</label>
+                                <input id="CliPath" type="text" is="emby-input" />
+                                <div class="fieldDescription">Absolute path to cw-dashboard-to-html-cli on the Jellyfin server.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DashboardName">Dashboard name</label>
+                                <input id="DashboardName" type="text" is="emby-input" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="Region">AWS region</label>
+                                <input id="Region" type="text" is="emby-input" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="ProfileName">AWS profile (optional)</label>
+                                <input id="ProfileName" type="text" is="emby-input" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="CredsPath">AWS credentials file (optional)</label>
+                                <input id="CredsPath" type="text" is="emby-input" />
+                                <div class="fieldDescription">Must be readable by the user Jellyfin runs as.</div>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="TimeoutSeconds">Timeout (seconds)</label>
+                                <input id="TimeoutSeconds" type="number" min="5" is="emby-input" />
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="DefaultHours">Default time range (hours)</label>
+                                <input id="DefaultHours" type="number" min="1" is="emby-input" />
+                                <div class="fieldDescription">Range shown the first time this page opens in a browser.</div>
+                            </div>
+                            <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                                <span>Save</span>
+                            </button>
+                        </form>
+                </details>
+                <p id="CwStatus" class="fieldDescription"></p>
+                <!-- Empty sandbox: the CLI's HTML can show images but can't run scripts or touch the Jellyfin session. -->
+                <iframe id="CwFrame" sandbox="" title="CloudWatch dashboard"
+                        style="width:100%;height:85vh;border:0;background:#fff;display:none;"></iframe>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = 'abbc31c3-b653-452b-8e8a-7015a55852eb';
+                var storageKey = 'cwDashboardHours';
+                var page = document.querySelector('#CwViewPage');
+                var frame = page.querySelector('#CwFrame');
+                var status = page.querySelector('#CwStatus');
+                var custom = page.querySelector('#CwCustomHours');
+                var buttons = page.querySelectorAll('#CwRange button');
+                var hours = null;
+                var requestId = 0;
+
+                function label(h) {
+                    return h % 168 === 0 ? (h / 168) + 'w' : h % 24 === 0 ? (h / 24) + 'd' : h + 'h';
+                }
+
+                function select(h) {
+                    hours = h;
+                    localStorage.setItem(storageKey, String(h));
+                    var preset = false;
+                    buttons.forEach(function (b) {
+                        var on = parseInt(b.dataset.hours, 10) === h;
+                        preset = preset || on;
+                        b.classList.toggle('cw-active', on);
+                    });
+                    custom.value = preset ? '' : h;
+                    load();
+                }
+
+                function load() {
+                    var id = ++requestId;
+                    status.textContent = 'Rendering last ' + label(hours) + ' (this calls AWS and can take a few seconds)...';
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({
+                        type: 'GET',
+                        url: ApiClient.getUrl('CloudWatchDashboard/Html', { hours: hours }),
+                        dataType: 'text'
+                    }).then(function (html) {
+                        if (id !== requestId) { return; } // a newer range was picked meanwhile
+                        frame.srcdoc = html;
+                        frame.style.display = 'block';
+                        status.textContent = 'Last ' + label(hours) + ' • loaded ' + new Date().toLocaleTimeString();
+                    }, function (err) {
+                        if (id !== requestId) { return; }
+                        var p = (err && err.text) ? err.text() : Promise.resolve(String(err && err.status || err));
+                        p.then(function (msg) { status.textContent = 'Failed: ' + msg; });
+                    }).finally(function () {
+                        if (id === requestId) { Dashboard.hideLoadingMsg(); }
+                    });
+                }
+
+                buttons.forEach(function (b) {
+                    b.addEventListener('click', function () { select(parseInt(b.dataset.hours, 10)); });
+                });
+                custom.addEventListener('change', function () {
+                    var h = parseInt(custom.value, 10);
+                    if (h > 0) { select(h); }
+                });
+                page.querySelector('#CwRefresh').addEventListener('click', load);
+
+                // ---- Settings ----
+                var textFields = ['CliPath', 'DashboardName', 'Region', 'ProfileName', 'CredsPath'];
+
+                function fillSettings(config) {
+                    textFields.forEach(function (f) { page.querySelector('#' + f).value = config[f] || ''; });
+                    page.querySelector('#TimeoutSeconds').value = config.TimeoutSeconds;
+                    page.querySelector('#DefaultHours').value = config.DefaultHours;
+                    // Open the settings straight away if nothing is configured yet.
+                    if (!config.DashboardName) { page.querySelector('#CwSettings').open = true; }
+                }
+
+                page.querySelector('#CwConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        textFields.forEach(function (f) { config[f] = page.querySelector('#' + f).value.trim(); });
+                        config.TimeoutSeconds = parseInt(page.querySelector('#TimeoutSeconds').value, 10) || 60;
+                        config.DefaultHours = parseInt(page.querySelector('#DefaultHours').value, 10) || 3;
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            page.querySelector('#CwSettings').open = false;
+                            load();
+                        });
+                    });
+                    return false;
+                });
+
+                page.addEventListener('pageshow', function () {
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        fillSettings(config);
+                        var saved = parseInt(localStorage.getItem(storageKey), 10);
+                        select(saved > 0 ? saved : (config.DefaultHours > 0 ? config.DefaultHours : 3));
+                    }, function () { select(3); });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
